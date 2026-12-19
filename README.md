@@ -1,12 +1,16 @@
 # Hold
 
+## In the release path
+
+This tool has one job on the [release path](https://codebyben.dev/path): Grade the patches with tests. Before it: CaseQuay compares the review answers. After it: EvalBench holds a candidate that regresses on hidden tests. The samples are scripted. No live model was scored. The combined command is `node catalog/release-path.mjs` in the codebyben.dev repository.
+
 Hold compares one scripted reviewer with that same reviewer plus two independent reviewers. The inputs are synthetic release patches. Tests decide whether each patch should be blocked or approved.
 
 This is a small offline sample. It does not score a live model, and it does not rank reviewers in general.
 
 ## Why this is a separate tool
 
-CaseQuay compares frozen review answers. It does not run patch tests. EvalBench runs hidden tests for coding tasks. It does not compare a solo reviewer with a panel. Hold needs both: a test-backed expected decision, and a reviewer comparison on the same patch.
+CaseQuay compares frozen review answers and does not run patch tests. EvalBench runs hidden tests and does not compare a solo reviewer with a panel. Hold does both on the same patch. The [release path](https://codebyben.dev/path) is where those jobs meet.
 
 ## One command
 
