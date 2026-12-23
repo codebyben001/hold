@@ -2,7 +2,7 @@
 
 For a new task, install one skill from `codebyben001/codebyben.dev` at the [verified site install page](https://codebyben.dev/plugin). Ask [Review](https://codebyben.dev/plugin) to propose a regression test and a harmless control from the change in front of you. Ask [Verify](https://codebyben.dev/plugin) to record any real run. Review proposes the test. Verify records a real run. The skill never starts this repository, uploads your work here, or requires this checkout.
 
-Public marketplace commands still install v1 until a separately approved release. Candidate v2 on the site is unverified as live delivery.
+New installs use CodeByBen 2.0.0. Start a fresh session and check that one CodeByBen skill is enabled. If you see an older copy, save your edits before disabling it.
 
 Source stays at [https://github.com/codebyben001/hold](https://github.com/codebyben001/hold). Historical pages stay at [https://codebyben.dev/hold](https://codebyben.dev/hold), [https://codebyben.dev/docs/hold](https://codebyben.dev/docs/hold) and [https://codebyben.dev/agents/hold](https://codebyben.dev/agents/hold).
 
