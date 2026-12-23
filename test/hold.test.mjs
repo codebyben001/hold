@@ -105,3 +105,19 @@ test("control examples match original grading and include a harmless control for
     assert.ok((harmlessByCase.get(example.id) ?? 0) >= 1, `${example.id} lacks a harmless control`);
   }
 });
+
+test("stale-checkpoint controls share the pre-patch input from the case", () => {
+  const rows = controlRows.filter((row) => row.caseId === "stale-checkpoint");
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].input, rows[1].input);
+
+  const state = checkpoint.scenario();
+  assert.deepEqual(
+    rows[0].input.rows,
+    state.rows.map((row) => ({ id: row.id, legacy: row.legacy })),
+  );
+  assert.equal(rows[0].input.checkpoint.throughId, state.checkpoint.throughId);
+  assert.equal(rows[0].input.lateWriteId, state.rows.at(-1).id);
+  assert.equal(checkpoint.grade(checkpoint.variants.buggy).expected, "block");
+  assert.equal(checkpoint.grade(checkpoint.variants.harmless).expected, "approve");
+});

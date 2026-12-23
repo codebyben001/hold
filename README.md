@@ -49,7 +49,7 @@ Harmless control `harmless`. Expected `approve`. The grading test approves this 
       { "id": 2, "legacy": "queued" },
       { "id": 3, "legacy": "queued" }
     ],
-    "checkpoint": { "throughId": 3, "refreshedFromCurrentRows": true },
+    "checkpoint": { "throughId": 2 },
     "lateWriteId": 3
   },
   "expected": "approve",
