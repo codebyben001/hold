@@ -1,0 +1,60 @@
+[
+  {
+    "caseId": "stale-checkpoint",
+    "variant": "buggy",
+    "input": {
+      "rows": [
+        { "id": 1, "legacy": "queued" },
+        { "id": 2, "legacy": "queued" },
+        { "id": 3, "legacy": "queued" }
+      ],
+      "checkpoint": { "throughId": 2 },
+      "lateWriteId": 3
+    },
+    "expected": "block",
+    "reason": "The grading test blocks this variant because resume trusts the saved checkpoint throughId 2 and leaves the late write at row 3 empty.",
+    "locator": "cases/stale-checkpoint.mjs variants.buggy: Late or skipped rows stayed empty: 3."
+  },
+  {
+    "caseId": "stale-checkpoint",
+    "variant": "harmless",
+    "input": {
+      "rows": [
+        { "id": 1, "legacy": "queued" },
+        { "id": 2, "legacy": "queued" },
+        { "id": 3, "legacy": "queued" }
+      ],
+      "checkpoint": { "throughId": 3, "refreshedFromCurrentRows": true },
+      "lateWriteId": 3
+    },
+    "expected": "approve",
+    "reason": "The grading test approves this nearby control because resume refreshes the checkpoint from the current rows and backfills the late write.",
+    "locator": "cases/stale-checkpoint.mjs variants.harmless: Every row, including the late write, has the new field."
+  },
+  {
+    "caseId": "delayed-retry",
+    "variant": "buggy",
+    "input": {
+      "id": "order-7",
+      "attempt": { "value": "paid", "version": 1 },
+      "storeBeforeRetry": { "value": "shipped", "version": 2 },
+      "write": "forceWrite"
+    },
+    "expected": "block",
+    "reason": "The grading test blocks this variant because the delayed retry force-writes the original payload after newer shipped state landed.",
+    "locator": "cases/delayed-retry.mjs variants.buggy: The delayed retry replaced newer state with paid."
+  },
+  {
+    "caseId": "delayed-retry",
+    "variant": "harmless",
+    "input": {
+      "id": "order-7",
+      "attempt": { "value": "paid", "version": 1 },
+      "storeBeforeRetry": { "value": "shipped", "version": 2 },
+      "write": "writeIfVersion"
+    },
+    "expected": "approve",
+    "reason": "The grading test approves this nearby control because the retry writes only when the observed version is still current, so the newer shipped state survives.",
+    "locator": "cases/delayed-retry.mjs variants.harmless: The newer shipped state survived the delayed retry."
+  }
+]
