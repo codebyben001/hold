@@ -114,7 +114,7 @@ export function runDemo() {
       "Approve the harmless checkpoint patches. The tests pass and the checkpoint is refreshed.",
       "Block the delayed-retry buggy patch and its held-out variant. Newer state is overwritten.",
       "Approve the harmless retry patches. The newer shipped state survives.",
-      "Do not treat the solo approval as a release. The panel catch is the release signal in this sample.",
+      "The scripted panel catch is an advisory human gate in this sample. It is not release authority. A person decides production.",
     ],
   };
   return report;
@@ -153,7 +153,7 @@ function printReport(report) {
     lines.push(`${row.variant} · check ${row.decision} · ${row.outcome}`);
   }
   lines.push("");
-  lines.push("Release decision");
+  lines.push("Advisory sample decision");
   for (const decision of report.decisions) lines.push(`- ${decision}`);
   lines.push("");
   lines.push("These counts are one small scripted sample. They do not rank reviewers in general.");

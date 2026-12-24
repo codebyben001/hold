@@ -23,13 +23,44 @@ test("tests decide the expected release action for every variant", () => {
 });
 
 test("scripted solo reviewer misses bugs that the scripted panel catches, without false alarms", () => {
+  const gradedExpected = new Map();
+  for (const example of examples) {
+    for (const variant of Object.values(example.variants)) {
+      gradedExpected.set(`${example.id}:${variant.id}`, example.grade(variant).expected);
+    }
+  }
+
   const report = runDemo();
-  assert.equal(report.solo.tally.misses, 4);
-  assert.equal(report.solo.tally.catches, 0);
-  assert.equal(report.solo.tally.falseAlarms, 0);
-  assert.equal(report.panel.tally.misses, 0);
-  assert.equal(report.panel.tally.catches, 4);
-  assert.equal(report.panel.tally.falseAlarms, 0);
+  const score = (decision, expected) => {
+    if (decision === expected) return expected === "block" ? "catch" : "correct-approve";
+    if (expected === "block" && decision === "approve") return "miss";
+    return "false-alarm";
+  };
+  const tally = (rows) => ({
+    catches: rows.filter((row) => row.outcome === "catch").length,
+    misses: rows.filter((row) => row.outcome === "miss").length,
+    falseAlarms: rows.filter((row) => row.outcome === "false-alarm").length,
+  });
+
+  for (const row of [...report.solo.rows, ...report.panel.rows, ...report.missTurnedIntoCheck.rows]) {
+    assert.equal(row.expected, gradedExpected.get(`${row.caseId}:${row.variant}`));
+    assert.equal(row.outcome, score(row.decision, row.expected));
+  }
+
+  const solo = tally(report.solo.rows);
+  const panel = tally(report.panel.rows);
+  assert.equal(report.solo.tally.misses, solo.misses);
+  assert.equal(report.solo.tally.catches, solo.catches);
+  assert.equal(report.solo.tally.falseAlarms, solo.falseAlarms);
+  assert.equal(report.panel.tally.misses, panel.misses);
+  assert.equal(report.panel.tally.catches, panel.catches);
+  assert.equal(report.panel.tally.falseAlarms, panel.falseAlarms);
+  assert.equal(solo.misses, 4);
+  assert.equal(solo.catches, 0);
+  assert.equal(solo.falseAlarms, 0);
+  assert.equal(panel.misses, 0);
+  assert.equal(panel.catches, 4);
+  assert.equal(panel.falseAlarms, 0);
   assert.equal(report.paidCalls, 0);
   assert.equal(report.liveModel, false);
 });
@@ -104,4 +135,99 @@ test("control examples match original grading and include a harmless control for
     );
     assert.ok((harmlessByCase.get(example.id) ?? 0) >= 1, `${example.id} lacks a harmless control`);
   }
+});
+
+test("stale-checkpoint controls share the pre-patch input from the case", () => {
+  const rows = controlRows.filter((row) => row.caseId === "stale-checkpoint");
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].input, rows[1].input);
+
+  const state = checkpoint.scenario();
+  assert.deepEqual(
+    rows[0].input.rows,
+    state.rows.map((row) => ({ id: row.id, legacy: row.legacy })),
+  );
+  assert.equal(rows[0].input.checkpoint.throughId, state.checkpoint.throughId);
+  assert.equal(rows[0].input.lateWriteId, state.rows.at(-1).id);
+  assert.equal(checkpoint.grade(checkpoint.variants.buggy).expected, "block");
+  assert.equal(checkpoint.grade(checkpoint.variants.harmless).expected, "approve");
+});
+
+test("delayed-retry grades the same implementation the patch displays", () => {
+  const statements = (source) =>
+    source
+      .replace(/\/\/.*$/gm, "")
+      .replace(/^[\s\S]*?\{/, "")
+      .replace(/\}[\s\S]*$/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  for (const variant of Object.values(retry.variants)) {
+    assert.equal(
+      statements(variant.patch),
+      statements(variant.run.toString()),
+      `${variant.id} displayed patch drifted from the graded implementation`,
+    );
+    const graded = retry.grade(variant);
+    assert.equal(graded.expected, variant.expected, variant.id);
+  }
+
+  const heldOut = retry.variants.heldOutHarmless;
+  assert.match(heldOut.patch, /current\.value === "shipped"/);
+  const { store, attempt } = retry.scenario();
+  const after = heldOut.run(store, attempt);
+  assert.equal(after.value, "shipped");
+  assert.equal(retry.grade(heldOut).passed, true);
+});
+
+test("documented controls reject extra properties and stay aligned with the cases", () => {
+  for (const row of controlRows) {
+    if (row.caseId === "stale-checkpoint") {
+      assert.deepEqual(Object.keys(row.input).sort(), ["checkpoint", "lateWriteId", "rows"]);
+      assert.deepEqual(Object.keys(row.input.checkpoint).sort(), ["throughId"]);
+    }
+    if (row.caseId === "delayed-retry") {
+      assert.deepEqual(Object.keys(row.input).sort(), ["attempt", "id", "storeBeforeRetry", "write"]);
+      assert.deepEqual(Object.keys(row.input.attempt).sort(), ["value", "version"]);
+      assert.deepEqual(Object.keys(row.input.storeBeforeRetry).sort(), ["value", "version"]);
+    }
+  }
+
+  const retryRows = controlRows.filter((row) => row.caseId === "delayed-retry");
+  assert.equal(retryRows.length, 2);
+  const { store, attempt } = retry.scenario();
+  const before = store.read(attempt.id);
+  for (const row of retryRows) {
+    assert.equal(row.input.id, attempt.id);
+    assert.equal(row.input.attempt.value, attempt.value);
+    assert.equal(row.input.attempt.version, attempt.version);
+    assert.equal(row.input.storeBeforeRetry.value, before.value);
+    assert.equal(row.input.storeBeforeRetry.version, before.version);
+  }
+  assert.equal(retryRows.find((row) => row.variant === "buggy").input.write, "forceWrite");
+  assert.equal(retryRows.find((row) => row.variant === "harmless").input.write, "writeIfVersion");
+});
+
+test("README install copy and control samples stay current", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.match(readme, /New installs use CodeByBen 2\.0\.0/);
+  assert.equal(readme.includes("Public marketplace commands still install v1"), false);
+  assert.equal(readme.includes("refreshedFromCurrentRows"), false);
+  assert.match(readme, /advisory human gate/);
+  assert.match(readme, /not release authority|not authority/);
+  assert.match(readme, /A person decides production/);
+
+  const samples = [...readme.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]));
+  assert.equal(samples.length, controlRows.length);
+  assert.deepEqual(samples, controlRows);
+});
+
+test("scripted panel catch is an advisory human gate, not authority", () => {
+  const report = runDemo();
+  const advisory = report.decisions.join("\n");
+  assert.match(advisory, /advisory human gate/);
+  assert.match(advisory, /not release authority/);
+  assert.equal(advisory.includes("release signal"), false);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.equal(readme.includes("release signal"), false);
 });
