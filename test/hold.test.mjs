@@ -9,8 +9,17 @@ const examples = [checkpoint, retry];
 const casesById = Object.fromEntries(examples.map((example) => [example.id, example]));
 const controlRows = JSON.parse(readFileSync(new URL("../examples/controls.json", import.meta.url), "utf8"));
 
-function variantById(example, variantId) {
-  return Object.values(example.variants).find((variant) => variant.id === variantId);
+function variantEntryById(example, variantId) {
+  return Object.entries(example.variants).find(([, variant]) => variant.id === variantId);
+}
+
+function assertLocator(row, variantKey, graded) {
+  const key = `${row.caseId}:${row.variant}`;
+  assert.equal(
+    row.locator,
+    `cases/${row.caseId}.mjs variants.${variantKey}: ${graded.detail}`,
+    `${key} locator must bind the case, exported variant key, and observed condition`,
+  );
 }
 
 test("tests decide the expected release action for every variant", () => {
@@ -111,8 +120,9 @@ test("control examples match original grading and include a harmless control for
   for (const row of controlRows) {
     const example = casesById[row.caseId];
     assert.ok(example, `unknown case ${row.caseId}`);
-    const variant = variantById(example, row.variant);
-    assert.ok(variant, `${row.caseId}/${row.variant} is not an original variant`);
+    const entry = variantEntryById(example, row.variant);
+    assert.ok(entry, `${row.caseId}/${row.variant} is not an original variant`);
+    const [variantKey, variant] = entry;
     const key = `${row.caseId}:${row.variant}`;
     assert.equal(seen.has(key), false, `duplicate variant ${key}`);
     seen.add(key);
@@ -120,9 +130,7 @@ test("control examples match original grading and include a harmless control for
     const graded = example.grade(variant);
     assert.equal(row.expected, variant.expected, `${key} expected drifted from the original variant`);
     assert.equal(row.expected, graded.expected, `${key} expected drifted from grading`);
-    assert.ok(row.locator.includes(row.variant), `${key} locator must cite the actual variant`);
-    assert.ok(row.locator.includes(graded.detail), `${key} locator must cite the observed condition`);
-    assert.ok(row.locator.includes(`cases/${row.caseId}.mjs`), `${key} locator must cite the case source`);
+    assertLocator(row, variantKey, graded);
     if (row.expected === "approve") {
       harmlessByCase.set(row.caseId, (harmlessByCase.get(row.caseId) ?? 0) + 1);
     }
@@ -135,6 +143,45 @@ test("control examples match original grading and include a harmless control for
     );
     assert.ok((harmlessByCase.get(example.id) ?? 0) >= 1, `${example.id} lacks a harmless control`);
   }
+});
+
+test("locator binds the exact case, exported variant key, and observed condition", () => {
+  const row = controlRows.find(
+    (item) => item.caseId === retry.id && item.variant === retry.variants.harmless.id,
+  );
+  assert.ok(row);
+  const [variantKey, variant] = variantEntryById(retry, row.variant);
+  const graded = retry.grade(variant);
+  assertLocator(row, variantKey, graded);
+
+  const wrongVariant = row.locator.replace("variants.harmless", "variants.buggy");
+  for (const locator of [
+    `harmless control: ${wrongVariant}`,
+    wrongVariant,
+    `cases/stale-checkpoint.mjs variants.harmless: ${graded.detail}`,
+    row.locator.replace(graded.detail, "A different result."),
+  ]) {
+    assert.throws(() => assertLocator({ ...row, locator }, variantKey, graded), /locator/);
+  }
+
+  // The actual source property name is not always identical to the variant's label.
+  const [heldOutKey, heldOut] = variantEntryById(retry, retry.variants.heldOutBuggy.id);
+  const heldOutGrade = retry.grade(heldOut);
+  const heldOutRow = {
+    caseId: retry.id,
+    variant: heldOut.id,
+    locator: `cases/${retry.id}.mjs variants.${heldOutKey}: ${heldOutGrade.detail}`,
+  };
+  assertLocator(heldOutRow, heldOutKey, heldOutGrade);
+  assert.throws(
+    () =>
+      assertLocator(
+        { ...heldOutRow, locator: heldOutRow.locator.replace(heldOutKey, heldOut.id) },
+        heldOutKey,
+        heldOutGrade,
+      ),
+    /locator/,
+  );
 });
 
 test("stale-checkpoint controls share the pre-patch input from the case", () => {
