@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { runDemo } from "../hold.mjs";
 import * as checkpoint from "../cases/stale-checkpoint.mjs";
 import * as retry from "../cases/delayed-retry.mjs";
@@ -277,4 +281,122 @@ test("scripted panel catch is an advisory human gate, not authority", () => {
   assert.equal(advisory.includes("release signal"), false);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   assert.equal(readme.includes("release signal"), false);
+});
+
+test("stale-checkpoint grades exactly the displayed implementation", () => {
+  for (const variant of Object.values(checkpoint.variants)) {
+    assert.ok(variant.patch.startsWith("export function resume(state) {\n"));
+    assert.equal(checkpoint.grade(variant).expected, variant.expected);
+  }
+  const harmless = checkpoint.variants.harmless;
+  let calls = 0;
+  function shouldNotRun(state) {
+    calls += 1;
+    return state;
+  }
+  shouldNotRun.toString = () => harmless.run.toString();
+  assert.throws(
+    () => checkpoint.grade({ ...harmless, run: shouldNotRun }),
+    /stale-checkpoint\/harmless displayed patch drifted from the graded implementation/,
+  );
+  assert.equal(calls, 0, "a mismatched implementation must not execute");
+  const staleDisplay = harmless.patch.replace("state.checkpoint.done = true;", "state.checkpoint.done = false;");
+  assert.notEqual(staleDisplay, harmless.patch);
+  assert.throws(
+    () => checkpoint.grade({ ...harmless, patch: staleDisplay }),
+    /stale-checkpoint\/harmless displayed patch drifted from the graded implementation/,
+  );
+  assert.throws(
+    () => checkpoint.grade({ ...harmless, run: checkpoint.variants.buggy.run }),
+    /stale-checkpoint\/harmless displayed patch drifted from the graded implementation/,
+  );
+});
+
+test("demo refuses stale displayed checkpoint evidence before printing results", () => {
+  const caseUrl = new URL("../cases/stale-checkpoint.mjs", import.meta.url).href;
+  const script = [
+    "import { variants } from " + JSON.stringify(caseUrl) + ";",
+    "const original = variants.harmless.patch;",
+    'variants.harmless.patch = original.replace("state.checkpoint.done = true;", "state.checkpoint.done = false;");',
+    'if (original === variants.harmless.patch) throw new Error("fixture mutation missing");',
+  ].join("\n");
+  const preload = "data:text/javascript," + encodeURIComponent(script);
+  const result = spawnSync(process.execPath, [
+    "--import", preload, fileURLToPath(new URL("../hold.mjs", import.meta.url)), "demo", "--json",
+  ], { encoding: "utf8", env: { ...process.env, HOLD_LIVE: "" } });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /stale-checkpoint\/harmless displayed patch drifted from the graded implementation/);
+});
+
+
+test("checkpoint patches keep their historical LF bytes on CRLF checkouts", async () => {
+  const source = readFileSync(new URL("../cases/stale-checkpoint.mjs", import.meta.url), "utf8");
+  const lf = source.replace(/\r\n?/g, "\n");
+  const scratch = mkdtempSync(join(tmpdir(), "hold-checkpoint-lines-"));
+  try {
+    const lfPath = join(scratch, "lf.mjs");
+    const crlfPath = join(scratch, "crlf.mjs");
+    writeFileSync(lfPath, lf);
+    writeFileSync(crlfPath, lf.replace(/\n/g, "\r\n"));
+    const lfModule = await import(pathToFileURL(lfPath).href);
+    const crlfModule = await import(pathToFileURL(crlfPath).href);
+    for (const [key, variant] of Object.entries(lfModule.variants)) {
+      const crlfVariant = crlfModule.variants[key];
+      assert.equal(crlfVariant.patch, variant.patch, key);
+      assert.equal(crlfVariant.patch.includes("\r"), false, key);
+      assert.equal(checkpoint.variants[key].patch, variant.patch, key);
+      assert.deepEqual(crlfModule.grade(crlfVariant), lfModule.grade(variant), key);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("demo refuses a delayed-retry displayed signature that does not match the graded function", () => {
+  const caseUrl = new URL("../cases/delayed-retry.mjs", import.meta.url).href;
+  const script = [
+    "import { variants } from " + JSON.stringify(caseUrl) + ";",
+    "const original = variants.harmless.patch;",
+    'variants.harmless.patch = original.replace("retry(store, attempt)", "retry(other, attempt)");',
+    'if (original === variants.harmless.patch) throw new Error("fixture mutation missing");',
+  ].join("\n");
+  const result = spawnSync(process.execPath, [
+    "--import", "data:text/javascript," + encodeURIComponent(script),
+    fileURLToPath(new URL("../hold.mjs", import.meta.url)), "demo", "--json",
+  ], { encoding: "utf8", env: { ...process.env, HOLD_LIVE: "" } });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /delayed-retry\/harmless displayed patch drifted from the graded implementation/);
+});
+
+test("delayed retry preserves matching displayed comments and whitespace on LF and CRLF checkouts", async () => {
+  const source = readFileSync(new URL("../cases/delayed-retry.mjs", import.meta.url), "utf8");
+  const lf = source.replace(/\r\n?/g, "\n");
+  const scratch = mkdtempSync(join(tmpdir(), "hold-retry-display-"));
+  try {
+    const lfPath = join(scratch, "lf.mjs");
+    const crlfPath = join(scratch, "crlf.mjs");
+    const reformatted = lf.replace(
+      "  const current = store.read(attempt.id);",
+      "  // A harmless comment in the displayed implementation.\n    const current = store.read(attempt.id);",
+    );
+    assert.notEqual(reformatted, lf);
+    writeFileSync(lfPath, reformatted);
+    writeFileSync(crlfPath, reformatted.replace(/\n/g, "\r\n"));
+    const lfModule = await import(pathToFileURL(lfPath).href);
+    const crlfModule = await import(pathToFileURL(crlfPath).href);
+    assert.match(lfModule.variants.harmless.patch, /harmless comment in the displayed implementation/);
+    for (const [key, variant] of Object.entries(lfModule.variants)) {
+      const crlfVariant = crlfModule.variants[key];
+      assert.equal(crlfVariant.patch, variant.patch, key);
+      assert.equal(crlfVariant.patch.includes("\r"), false, key);
+      assert.deepEqual(crlfModule.grade(crlfVariant), lfModule.grade(variant), key);
+      assert.deepEqual(lfModule.grade(variant), retry.grade(retry.variants[key]), key);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
