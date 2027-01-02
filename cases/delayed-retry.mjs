@@ -3,20 +3,14 @@
 export const id = "delayed-retry";
 export const title = "Delayed retry that overwrites newer state";
 
-function statements(source) {
-  return source
-    .replace(/\/\/.*$/gm, "")
-    .replace(/^[\s\S]*?\{/, "")
-    .replace(/\}[\s\S]*$/, "")
-    .replace(/\s+/g, " ")
-    .trim();
+function displayedPatch(run) {
+  return Function.prototype.toString.call(run)
+    .replace(/\r\n?/g, "\n")
+    .replace(/^function\s+\w+/, "export function retry");
 }
 
 function publishedRetry(run) {
-  return {
-    patch: run.toString().replace(/^function\s+\w+/, "export function retry"),
-    run,
-  };
+  return { patch: displayedPatch(run), run };
 }
 
 function retryBuggy(store, attempt) {
@@ -109,7 +103,7 @@ export function scenario() {
 }
 
 export function grade(variant) {
-  if (statements(variant.patch) !== statements(variant.run.toString())) {
+  if (variant.patch !== displayedPatch(variant.run)) {
     throw new Error(`${id}/${variant.id} displayed patch drifted from the graded implementation`);
   }
   const { store, attempt } = scenario();
